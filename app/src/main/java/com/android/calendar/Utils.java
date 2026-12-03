@@ -22,6 +22,7 @@ import android.Manifest;
 import android.accounts.Account;
 import android.app.Activity;
 import android.app.AlarmManager;
+import android.app.PendingIntent;
 import android.app.SearchManager;
 import android.content.BroadcastReceiver;
 import android.content.ComponentName;
@@ -65,7 +66,10 @@ import com.android.calendar.CalendarUtils.TimeZoneUtils;
 import com.android.calendar.calendarcommon2.Time;
 import com.android.calendar.settings.GeneralPreferences;
 import com.android.calendar.widget.CalendarAppWidgetProvider;
+import com.android.calendar.widget.MonthAppWidgetProvider;
+import com.android.calendar.widget.WeekAppWidgetProvider;
 
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Calendar;
@@ -131,7 +135,6 @@ public class Utils {
     private static final float SATURATION_ADJUST = 1.3f;
     private static final float INTENSITY_ADJUST = 0.8f;
     private static final TimeZoneUtils mTZUtils = new TimeZoneUtils(SHARED_PREFS_NAME);
-    private static final Pattern mWildcardPattern = Pattern.compile("^.*$");
 
     private static final float BRIGHTNESS_THRESHOLD = 130;
     private static final float ADAPTIVE_DARK_TEXT_ALPHA_FACTOR = 0.7f;
@@ -307,6 +310,7 @@ public class Utils {
     public static String getWidgetScheduledUpdateAction(Context context) {
         return "com.android.calendar.APPWIDGET_SCHEDULED_UPDATE";
     }
+
     /**
      * Send Broadcast to update widget.
      */
@@ -314,6 +318,52 @@ public class Utils {
         Intent updateIntent = new Intent(Utils.getWidgetUpdateAction(context));
         updateIntent.setClass(context, CalendarAppWidgetProvider.class);
         context.sendBroadcast(updateIntent);
+
+        Intent monthUpdateIntent = new Intent(MonthAppWidgetProvider.ACTION_MONTH_WIDGET_UPDATE);
+        monthUpdateIntent.setClass(context, MonthAppWidgetProvider.class);
+        context.sendBroadcast(monthUpdateIntent);
+
+        Intent weekUpdateIntent = new Intent(WeekAppWidgetProvider.ACTION_WEEK_WIDGET_UPDATE);
+        weekUpdateIntent.setClass(context, WeekAppWidgetProvider.class);
+        context.sendBroadcast(weekUpdateIntent);
+    }
+
+    /**
+     * Returns abbreviated day-of-week labels starting from the given first day of week.
+     * Labels are truncated to 2 characters and uppercased.
+     */
+    public static String[] getDayOfWeekLabels(int firstDayOfWeek) {
+        String[] labels = new String[7];
+        Calendar cal = Calendar.getInstance();
+        SimpleDateFormat sdf = new SimpleDateFormat("EEE", Locale.getDefault());
+        for (int i = 0; i < 7; i++) {
+            int dow = ((firstDayOfWeek - 1 + i) % 7) + 1;
+            cal.set(Calendar.DAY_OF_WEEK, dow);
+            String label = sdf.format(cal.getTime());
+            if (label.length() > 2) {
+                label = label.substring(0, 2);
+            }
+            labels[i] = label.toUpperCase(Locale.getDefault());
+        }
+        return labels;
+    }
+
+    /**
+     * Schedules an alarm to fire at midnight to update a widget.
+     *
+     * @param context       the context
+     * @param updateIntent  the PendingIntent to fire at midnight
+     */
+    public static void scheduleMidnightUpdate(Context context, PendingIntent updateIntent) {
+        Calendar midnight = Calendar.getInstance();
+        midnight.set(Calendar.HOUR_OF_DAY, 0);
+        midnight.set(Calendar.MINUTE, 0);
+        midnight.set(Calendar.SECOND, 0);
+        midnight.set(Calendar.MILLISECOND, 0);
+        midnight.add(Calendar.DAY_OF_YEAR, 1);
+
+        AlarmManager am = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
+        am.set(AlarmManager.RTC, midnight.getTimeInMillis(), updateIntent);
     }
 
     /**
@@ -1873,7 +1923,7 @@ public class Utils {
             spanText = SpannableString.valueOf(text);
             // If lastDitchGeo is true, default the entire string to geo.
             if (lastDitchGeo && !text.isEmpty()) {
-                Linkify.addLinks(spanText, mWildcardPattern, "geo:0,0?q=");
+                addGeoLink(spanText);
             }
             return spanText;
         }
@@ -1980,10 +2030,19 @@ public class Utils {
             if (Log.isLoggable(TAG, Log.VERBOSE)) {
                 Log.v(TAG, "No linkification matches, using geo default");
             }
-            Linkify.addLinks(spanText, mWildcardPattern, "geo:0,0?q=");
+            addGeoLink(spanText);
         }
 
         return spanText;
+    }
+
+    private static void addGeoLink(Spannable text) {
+        // Preserve the displayed address, including line breaks, but search for it as one query.
+        String query = text.toString().replaceAll("\\r\\n|\\r|\\n", " ").trim();
+        if (!query.isEmpty()) {
+            URLSpan span = new URLSpan("geo:0,0?q=" + Uri.encode(query));
+            text.setSpan(span, 0, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
     }
 
     private static int indexFirstNonWhitespaceChar(CharSequence str) {

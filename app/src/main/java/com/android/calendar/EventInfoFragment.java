@@ -604,9 +604,13 @@ public class EventInfoFragment extends DialogFragment implements OnCheckedChange
         mReminderChangeListener = new OnItemSelectedListener() {
             @Override
             public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
-                Integer prevValue = (Integer) parent.getTag();
-                if (prevValue == null || prevValue != position) {
-                    parent.setTag(position);
+                if (parent != null) {
+                    Integer prevValue = (Integer) parent.getTag();
+                    if (prevValue == null || prevValue != position) {
+                        parent.setTag(position);
+                        mUserModifiedReminders = true;
+                    }
+                } else {
                     mUserModifiedReminders = true;
                 }
             }
@@ -1321,7 +1325,6 @@ public class EventInfoFragment extends DialogFragment implements OnCheckedChange
         intent.putExtra(CalendarContract.Events.TITLE, mEventCursor.getString(EVENT_INDEX_TITLE));
         intent.putExtra(CalendarContract.Events.DESCRIPTION, mEventCursor.getString(EVENT_INDEX_DESCRIPTION));
         intent.putExtra(CalendarContract.Events.EVENT_LOCATION, mEventCursor.getString(EVENT_INDEX_EVENT_LOCATION));
-        intent.putExtra(CalendarContract.Events.ORGANIZER, mEventCursor.getString(EVENT_INDEX_ORGANIZER));
         intent.putExtra(CalendarContract.Events.RRULE, mEventCursor.getString(EVENT_INDEX_RRULE));
         intent.putExtra(CalendarContract.Events.ACCESS_LEVEL, mEventCursor.getInt(EVENT_INDEX_ACCESS_LEVEL));
         intent.putExtra(CalendarContract.Events.AVAILABILITY, mEventCursor.getInt(EVENT_INDEX_AVAILABILITY));
@@ -1336,7 +1339,7 @@ public class EventInfoFragment extends DialogFragment implements OnCheckedChange
         final String allAttendees = Stream.of(mAcceptedAttendees, mDeclinedAttendees, mTentativeAttendees, mNoResponseAttendees)
                 .flatMap(Collection::stream)
                 .map(attendee -> attendee.mEmail)
-                .collect(Collectors.joining());
+                .collect(Collectors.joining(","));
         intent.putExtra(Intent.EXTRA_EMAIL, allAttendees);
 
         startActivity(intent);
@@ -2270,22 +2273,9 @@ public class EventInfoFragment extends DialogFragment implements OnCheckedChange
      * reminder time and method.
      */
     private void addReminder() {
-        // TODO: when adding a new reminder, make it different from the
-        // last one in the list (if any).
-        if (mDefaultReminderMinutes == GeneralPreferences.NO_REMINDER) {
-            EventViewUtils.addReminder(mActivity, mScrollView, this, mReminderViews,
-                    mReminderMinuteValues, mReminderMinuteLabels, mReminderMethodValues,
-                    mReminderMethodLabels,
-                    ReminderEntry.valueOf(GeneralPreferences.REMINDER_DEFAULT_TIME), mMaxReminders,
-                    mReminderChangeListener);
-        } else {
-            EventViewUtils.addReminder(mActivity, mScrollView, this, mReminderViews,
-                    mReminderMinuteValues, mReminderMinuteLabels, mReminderMethodValues,
-                    mReminderMethodLabels, ReminderEntry.valueOf(mDefaultReminderMinutes),
-                    mMaxReminders, mReminderChangeListener);
-        }
-
-        EventViewUtils.updateAddReminderButton(mView, mReminderViews, mMaxReminders);
+        EventViewUtils.showAddReminderDialog(mActivity, mView, this, mReminderViews,
+                mReminderMinuteValues, mReminderMinuteLabels, mReminderMethodValues,
+                mReminderMethodLabels, mMaxReminders, mReminderChangeListener);
     }
 
     synchronized private void prepareReminders() {
@@ -2303,6 +2293,9 @@ public class EventInfoFragment extends DialogFragment implements OnCheckedChange
         // new event that aren't in the default set.
         Resources r = mActivity.getResources();
         mReminderMinuteValues = loadIntegerArray(r, R.array.reminder_minutes_values);
+        if (!mReminderMinuteValues.contains(EventViewUtils.CUSTOM_SELECTION_VALUE)) {
+            mReminderMinuteValues.add(EventViewUtils.CUSTOM_SELECTION_VALUE);
+        }
         mReminderMinuteLabels = EventViewUtils.constructReminderLabelsFromValues(mActivity,
                 mReminderMinuteValues, false);
         mReminderMethodValues = loadIntegerArray(r, R.array.reminder_methods_values);
@@ -2545,8 +2538,10 @@ public class EventInfoFragment extends DialogFragment implements OnCheckedChange
                     initReminders(mView, mRemindersCursor);
                     break;
                 case TOKEN_QUERY_EXTENDED:
-                    mExtendedCursor = Utils.matrixCursorFromCursor(cursor);
-                    initExtended(mExtendedCursor);
+                    if (cursor != null) {
+                        mExtendedCursor = Utils.matrixCursorFromCursor(cursor);
+                        initExtended(mExtendedCursor);
+                    }
                     break;
                 case TOKEN_QUERY_VISIBLE_CALENDARS:
                     if (cursor.getCount() > 1) {
@@ -2582,7 +2577,9 @@ public class EventInfoFragment extends DialogFragment implements OnCheckedChange
                     mCalendarName.setText(sb);
                     break;
             }
-            cursor.close();
+            if (cursor != null) {
+                cursor.close();
+            }
             sendAccessibilityEventIfQueryDone(token);
 
             // All queries are done, show the view.
